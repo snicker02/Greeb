@@ -2,9 +2,9 @@
  * Greeb — procedural greeble / displacement map generator (MIT, Brad Stefanov)
  * Desktop and phone UI from snicker-kit; shared themes and file names from snicker-ui.js.
  */
-(function () {
-'use strict';
-const VERSION = '2.2.0';
+import { LOOKS, build, breed, surprise } from './looks.js?v=2.3.0';
+import { OnPicture } from './ui/onpicture.js?v=2.3.0';
+const VERSION = '2.3.0';
 const $ = id => document.getElementById(id);
 const E = window.GreebEngines;
 
@@ -59,6 +59,7 @@ let layers = clone(DEFAULT_LAYERS);
 let G = clone(DEFAULT_G);
 let editLayer = 'base';       // which layer the Pattern section edits (UI only)
 let view = 'height';          // which map the view shows (UI only)
+let kit = null;                // snicker-kit, once it is made
 let decalImage = null;        // custom decal stamp (SVG or image), shared by both layers
 
 const PALETTES = {
@@ -132,14 +133,16 @@ const FMT = {
     'pm': v => (v > 0 ? '+' : '') + v, 'bands': v => +v === 0 ? 'Smooth' : v + ' bands', 'x': v => v + '×', 'i10': v => (v / 10).toFixed(1)
 };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// a steady name for My setup, and which pattern the setting belongs to
+const tipOf = key => ` data-lv="${key}" data-tip="${esc(ENGINES.find(e => e[0] === key.split('.')[0])[1])}"`;
 function rowRange(attr, key, label, min, max, fmt, step) {
-    return `<div class="row"${label.length > 12 ? ' data-wide' : ''}><label>${esc(label)}</label><input type="range" ${attr}="${key}" min="${min}" max="${max}" step="${step || 1}" data-fmt="${fmt || ''}"><span class="val"></span></div>`;
+    return `<div class="row"${label.length > 12 ? ' data-wide' : ''}><label>${esc(label)}</label><input type="range" ${attr}="${key}"${tipOf(key)} min="${min}" max="${max}" step="${step || 1}" data-fmt="${fmt || ''}"><span class="val"></span></div>`;
 }
 function rowSelect(attr, key, label, opts) {
     const o = Object.entries(opts).map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
-    return `<div class="row"><label>${esc(label)}</label><select ${attr}="${key}">${o}</select></div>`;
+    return `<div class="row"><label>${esc(label)}</label><select ${attr}="${key}"${tipOf(key)}>${o}</select></div>`;
 }
-const rowCheck = (attr, key, label) => `<label class="row"${label.length > 12 ? ' data-wide' : ''}><input type="checkbox" ${attr}="${key}"> ${esc(label)}</label>`;
+const rowCheck = (attr, key, label) => `<label class="row"${label.length > 12 ? ' data-wide' : ''}><input type="checkbox" ${attr}="${key}"${tipOf(key)}> ${esc(label)}</label>`;
 
 function buildPatternUI() {
     const host = $('secPattern');
@@ -150,7 +153,7 @@ function buildPatternUI() {
             if (typeof r[2] === 'object') return rowSelect('data-p', k, r[1], r[2]);
             return rowRange('data-p', k, r[1], r[2], r[3], r[4]);
         }).join('') +
-        (eng === 'scatter' ? `<div class="row" data-decalrow><button type="button" id="decalBtn">Load custom decal image…</button></div>` : '') +
+        (eng === 'scatter' ? `<div class="row" data-decalrow data-item="decal" data-item-label="Load custom decal image"><button type="button" id="decalBtn">Load custom decal image…</button></div>` : '') +
         `</div>`).join('');
     $('selEngine').innerHTML = ENGINES.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
 }
@@ -260,6 +263,9 @@ function display() {
 // ============================================================
 const CONFIRM_KEY = 'greeb.confirm';
 let confirmOn = (() => { try { const v = localStorage.getItem(CONFIRM_KEY); return v == null ? true : v === '1'; } catch (e) { return true; } })();
+const shows = id => !!kit && kit.itemShown(id);
+// changes wait only where the switch for it is in sight: Simple has no Apply button to press
+const waits = () => confirmOn && shows('chkConfirm');
 let pending = false, raf = 0, forceNext = false;
 const applyBtn = document.createElement('button');
 applyBtn.type = 'button'; applyBtn.className = 'greeb-apply'; applyBtn.hidden = true;
@@ -269,7 +275,7 @@ applyBtn.addEventListener('click', () => apply());
 function setPending(p) { pending = p; applyBtn.hidden = !p; document.body.classList.toggle('greeb-pending', p); }
 function runUpdate(force) {
     const dirty = dirtyLayers();
-    if (dirty.length && confirmOn && !force) {
+    if (dirty.length && !force && waits()) {
         setPending(true);
         if (cache.base.key == null) return;   // nothing rendered yet
     } else {
@@ -446,6 +452,7 @@ function init3d() {
     host.appendChild(r3.domElement); r3.domElement.style.touchAction = 'none';
     controls3d = new THREE.OrbitControls(camera3d, r3.domElement);
     controls3d.enableDamping = true; controls3d.dampingFactor = 0.08; controls3d.maxPolarAngle = Math.PI / 2 - 0.05;
+    controls3d.saveState();
     controls3d.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     scene3d.add(new THREE.AmbientLight('#2a2e3a', 0.6));
     mainLight = new THREE.DirectionalLight('#ffffff', 1.8); scene3d.add(mainLight);
@@ -463,11 +470,15 @@ function init3d() {
     resize3d(); update3dTextures();
     (function anim() { requestAnimationFrame(anim); if (view !== '3d') return; controls3d.update(); r3.render(scene3d, camera3d); })();
 }
+const moved3d = () => !!r3 && (camera3d.position.distanceTo(controls3d.position0) > 0.5 || controls3d.target.distanceTo(controls3d.target0) > 0.5);
+function reset3d() { if (!r3) return; controls3d.enableDamping = false; controls3d.update(); controls3d.reset(); controls3d.enableDamping = true; }   // without what was left of the last swing
 function resize3d() {
     if (!r3) return;
     const b = $('view3d').getBoundingClientRect(), w = Math.max(1, Math.round(b.width)), h = Math.max(1, Math.round(b.height));
     r3.setSize(w, h, false); r3.domElement.style.width = '100%'; r3.domElement.style.height = '100%';
-    camera3d.aspect = w / h; camera3d.updateProjectionMatrix();
+    camera3d.aspect = w / h;
+    camera3d.fov = 2 * Math.atan(Math.tan(Math.PI / 8) * Math.max(1, 1.25 / camera3d.aspect)) * 180 / Math.PI;   // a tall view opens wider, so the sides stay in
+    camera3d.updateProjectionMatrix();
 }
 function build3dGeometry(type) {
     if (geometry3d) geometry3d.dispose();
@@ -572,13 +583,84 @@ function currentImageBlob() {
 }
 
 // ============================================================
+// SIMPLE AND MY SETUP: looks, colours, variations, Evolve, Surprise me
+// ============================================================
+const PALETTE_GROUPS = [...document.querySelectorAll('[data-g=palette] optgroup')].map(o => [o.label, [...o.children].filter(c => PALETTES[c.value]).map(c => ({ key: c.value, name: c.textContent }))]).filter(g => g[1].length);
+const RAMPS = Object.keys(PALETTES).filter(k => k !== 'grayscaleInv');
+const SMALL = 512;
+// another document as a square picture, drawn beside the live one
+function drawDoc(d, size) {
+    const g0 = G, l0 = layers;
+    G = Object.assign(clone(DEFAULT_G), clone(d.G)); layers = d.layers;
+    try { return renderMapsAt(size).color; } finally { G = g0; layers = l0; }
+}
+function fitted(c, w, h) {   // the middle of a square picture, filling w x h
+    const o = document.createElement('canvas'); o.width = w; o.height = h;
+    const x = o.getContext('2d', { willReadFrequently: true }), k = Math.max(w, h); x.imageSmoothingQuality = 'high'; x.drawImage(c, (w - k) / 2, (h - k) / 2, k, k); return o;
+}
+// how the maps are made (size, tiling, normal format) stays as it is when a look comes in
+const keepG = () => ({ res: G.res, seamless: G.seamless, normalFmt: G.normalFmt });
+const starting = () => ({ G: Object.assign(clone(DEFAULT_G), keepG()), layers: clone(DEFAULT_LAYERS) });
+const rowOf = name => LOOKS.flatMap(g => g[1]).find(l => l[0] === name);
+async function adoptDoc(d) { kit.commit(); await new Promise(res => setTimeout(res, 20)); setDoc({ G: Object.assign({}, d.G, keepG()), layers: d.layers }); runUpdate(true); kit.commit(); }
+let swatches = null;   // the live pattern at a small size, for the pictures of the ramps
+const pic = new OnPicture({
+    version: VERSION, stage: $('stage'), aspect: () => 1, toast: m => kit.toast(m), ready: () => true, grit: 0.3,
+    looks: () => LOOKS.map(([g, l]) => [g, l.map(x => ({ key: x[0], name: x[0] }))]),
+    pick: k => adoptDoc(build(rowOf(k), starting())), state: getDoc, adopt: adoptDoc,
+    draw: (d, w, h) => fitted(drawDoc(d, SMALL), w, h),
+    breed: (d, k) => breed(d, k, ENGINE_UI, RAMPS), surprise: () => surprise(starting(), ENGINE_UI, RAMPS),
+    colors: () => PALETTE_GROUPS, color: () => G.palette, pickColor: k => { kit.commit(); G.palette = k; syncUI(); runUpdate(true); kit.commit(); },
+    swatchStart: () => { swatches = mk(); swatches.width = 240; swatches.height = 150; swatches.getContext('2d').drawImage(fitted(out.height, 240, 150), 0, 0); },
+    swatch: (k, c) => applyColorRamp(swatches, c, generateLUT(PALETTES[k], G.steps)),
+    solid: () => view === '3d', flip: () => setView(view === '3d' ? 'color' : '3d'),
+    moved: () => view === '3d' && moved3d(), resetView: reset3d
+});
+new ResizeObserver(() => { const h = pic.bar.offsetHeight; $('stage').style.setProperty('--bar', (h ? h + 18 : 0) + 'px'); }).observe(pic.bar);
+
+// Save in Simple asks one thing: this picture, or the four maps a 3D program wants
+const strip = document.createElement('div'); strip.className = 'sb-strip'; strip.hidden = true; $('stage').append(strip);
+const choice = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = () => { strip.hidden = true; if (fn) pic.job(fn); }; strip.append(b); };
+const SAVE = 2048;
+choice('Save picture', () => exportRun({ w: SAVE, h: SAVE, ext: 'png', mime: 'image/png' }));
+choice('Save all 4 maps', () => exportAll({ w: SAVE, h: SAVE, ext: 'png', mime: 'image/png' }));
+choice('Cancel');
+for (const t of ['pointerdown', 'wheel', 'dblclick']) strip.addEventListener(t, e => e.stopPropagation());
+
+const onPic = 'On the picture', B = pic.btn;
+const levels = {
+    simple: ['top.undo', 'top.export', 'bar.looks', 'bar.colors', 'bar.more', 'bar.evolve', 'bar.surprise', 'bar.solid', 'bar.view'],
+    labels: { export: 'Save' },
+    save: () => { strip.hidden = !strip.hidden; },
+    items: [
+        { id: 'bar.looks', label: 'Looks', group: onPic, tip: 'Ready-made patterns, picked by their picture', els: [B.looks] },
+        { id: 'bar.colors', label: 'Colors', group: onPic, tip: 'Your pattern in other colors', els: [B.colors] },
+        { id: 'bar.more', label: 'More like this', group: onPic, tip: 'Eight variations to pick from', els: [B.more] },
+        { id: 'bar.evolve', label: 'Evolve', group: onPic, tip: 'Change it a little', els: [B.evolve] },
+        { id: 'bar.surprise', label: 'Surprise me', group: onPic, tip: 'A brand-new pattern', els: [B.surprise] },
+        { id: 'bar.solid', label: '3D and flat', group: onPic, tip: 'The pattern as a solid surface', els: [B.solid] },
+        { id: 'bar.view', label: 'Reset view', group: onPic, tip: 'Shows once you have turned the 3D view', els: [B.view] },
+        { id: 'note', label: 'Size and map', group: onPic, tip: 'In the corner', els: [$('stageNote')] }
+    ],
+    note: false,   // a look sets dozens of values: "hidden in use" would always be on
+    onChange: () => { if (kit) shown(); }
+};
+// Simple shows the pattern in color or in 3D; the other maps need the Map setting to come back from
+function shown() {
+    strip.hidden = true;
+    if (!shows('selView') && view !== 'color' && view !== '3d') setView('color');
+    if (pending && !waits()) apply();
+}
+
+// ============================================================
 // KIT
 // ============================================================
 buildPatternUI();
+document.querySelectorAll('[data-g]').forEach(c => { c.dataset.lv = c.dataset.g; });
 syncUI();
 let shelfApi = null;
-const kit = window.SnickerKit.create({
-    app: 'Greeb', version: VERSION,
+kit = window.SnickerKit.create({
+    app: 'Greeb', version: VERSION, levels,
     viewer: $('stage'),
     sections: [
         { id: 'layers', title: 'Layers', icon: 'layers', el: $('secLayers') },
@@ -611,6 +693,7 @@ const kit = window.SnickerKit.create({
     about: 'Procedural greeble and displacement maps: 14 pattern engines on a base and an overlay layer, with height, normal, albedo and emissive maps, seamless tiling and a 3D preview. The custom decal stamp (Pattern → Mixed geometry scatter) takes any image: Open, or Load here from the Shelf.'
 });
 kit.addTop(applyBtn);
+window.__kit = kit;
 kit.setSectionHidden('d3', true);
 
 if (window.SnickerShelf) {
@@ -623,8 +706,7 @@ if (window.SnickerShelf) {
 }
 
 if (matchMedia('(pointer: coarse)').matches) $('hint3d').textContent = 'One finger orbits · pinch zooms · two fingers pan';
-window.greeb = { kit, get G() { return G; }, get layers() { return layers; }, apply, setView };
-setView('height');
+window.greeb = { kit, pic, get G() { return G; }, get layers() { return layers; }, apply, setView };
 runUpdate(true);
+setView(shows('selView') ? 'height' : 'color');
 kit.resetHistory();
-})();
