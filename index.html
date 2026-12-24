@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Greeb — procedural displacement generator</title>
 <meta name="description" content="Procedural greeble and displacement maps: 14 pattern engines, height / normal / albedo / emissive maps, seamless tiling and a 3D preview.">
-<link rel="stylesheet" href="https://snicker02.github.io/snicker-kit.css">
-<script src="https://snicker02.github.io/snicker-kit.js"></script>
+<link rel="stylesheet" href="kit/snicker-kit.css?v=2.3.0">
+<script src="kit/snicker-kit.js?v=2.3.0"></script>
+<link rel="stylesheet" href="css/simple.css?v=2.3.0">
 <style>
   /* Greeb's own pieces; layout, panels, fields and the top bar come from snicker-kit */
   .greeb-stage{position:absolute;inset:0;overflow:hidden;
@@ -17,6 +18,9 @@
   #mainCanvas{max-width:100%;max-height:100%;background:#000;box-shadow:0 0 0 1px #2c333d,0 18px 60px rgba(0,0,0,.55)}
   #view3d{position:absolute;inset:0;touch-action:none}
   #view3d canvas{display:block;width:100%;height:100%}
+  /* the picture ends above the buttons of Simple and My setup, not under them */
+  #view2d,#view3d{bottom:var(--bar,0px)}
+  body.sk-simple .greeb-stage:has(#view2d[hidden]),body.sk-mysetup .greeb-stage:has(#view2d[hidden]){background:#0a0c10}
   .stagenote{position:absolute;right:12px;top:10px;font:10.5px ui-monospace,Menlo,Consolas,monospace;color:#7d8794;pointer-events:none;text-align:right}
   .gradpreview{height:16px;border-radius:5px;border:1px solid #2d2f36;--theme-keep:1}
   .greeb-apply{background:#e8a33d!important;color:#1a1206!important;font-weight:700}
@@ -79,10 +83,10 @@
     <optgroup label="Custom"><option value="custom">Custom</option></optgroup>
   </select></div>
   <div class="row" data-wide><label>Gradient bands</label><input type="range" data-g="steps" min="0" max="16" data-fmt="bands"><span class="val"></span></div>
-  <div class="gradpreview" id="gradPreview" data-sk="keep"></div>
-  <div class="row"><button type="button" id="btnRamp">Random ramp</button></div>
-  <div class="row" id="irisRow" hidden></div>
-  <div id="customRow"><h3>Ramp stops</h3><div id="customStops"></div></div>
+  <div class="gradpreview" id="gradPreview" data-with="palette steps" data-sk="keep"></div>
+  <div class="row" data-item="ramp.random" data-item-label="Random ramp"><button type="button" id="btnRamp">Random ramp</button></div>
+  <div class="row" id="irisRow" data-item="ramp.iris" data-item-label="Iris gradients" hidden></div>
+  <div id="customRow" data-item="ramp.stops" data-item-label="Ramp stops"><h3>Ramp stops</h3><div id="customStops"></div></div>
   <div class="row"><label>Glow colour</label><input type="color" data-g="glow"></div>
 </div>
 
@@ -100,7 +104,7 @@
   <div class="row" data-wide><label>Light azimuth</label><input type="range" id="in3dAz" min="0" max="360" value="45" data-fmt="°"><span class="val"></span></div>
   <div class="row" data-wide><label>Light elevation</label><input type="range" id="in3dEl" min="5" max="89" value="55" data-fmt="°"><span class="val"></span></div>
   <div class="row" data-wide><label>Light intensity</label><input type="range" id="in3dInt" min="1" max="50" value="18" data-fmt="i10"><span class="val"></span></div>
-  <p class="hint" id="hint3d">Drag to orbit · right-drag to pan · scroll to zoom</p>
+  <p class="hint" id="hint3d" data-with="in3dDepth sel3dMesh">Drag to orbit · right-drag to pan · scroll to zoom</p>
 </div>
 
 <!-- driven by the kit's top bar -->
@@ -111,7 +115,7 @@
 <script src="vendor/OrbitControls.js?v=r128"></script>
 <script src="https://snicker02.github.io/shared/bridge.js"></script>
 <script src="https://snicker02.github.io/shared/gradients.js"></script>
-<script src="engines.js?v=2.2.0"></script>
-<script src="app.js?v=2.2.0"></script>
+<script src="engines.js?v=2.3.0"></script>
+<script type="module" src="app.js?v=2.3.0"></script>
 </body>
 </html>

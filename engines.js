@@ -99,13 +99,13 @@ function renderVoronoi(hCtx,eCtx,size,data,r){
     for(let gy=0;gy<rows&&seeds.length<data.count;gy++)for(let gx=0;gx<cols&&seeds.length<data.count;gx++){
         const cx=(gx+0.5)*cellW,cy=(gy+0.5)*cellH,x=cx+(r()-0.5)*cellW*jitter,y=cy+(r()-0.5)*cellH*jitter;
         seeds.push({x:Math.max(0,Math.min(size-1,x)),y:Math.max(0,Math.min(size-1,y)),hv:Math.floor(r()*180)+40,glow:r()>0.85});}
-    const block=Math.max(1,Math.round(size/512)),id=hCtx.createImageData(size,size),p=id.data;
-    for(let by=0;by<size;by+=block)for(let bx=0;bx<size;bx+=block){
-        const px=bx+block/2,py=by+block/2;let d1=Infinity,d2=Infinity,ns=seeds[0];
+    const S=hCtx.canvas.width,k=size/S,block=S<1024?1:2,id=hCtx.createImageData(S,S),p=id.data;   // S: real pixels, size: the pattern's own units
+    for(let by=0;by<S;by+=block)for(let bx=0;bx<S;bx+=block){
+        const px=(bx+block/2)*k,py=(by+block/2)*k;let d1=Infinity,d2=Infinity,ns=seeds[0];
         for(const s of seeds){let dx=Math.abs(px-s.x),dy=Math.abs(py-s.y);if(isSeamless){if(dx>size/2)dx=size-dx;if(dy>size/2)dy=size-dy;}const d=dx*dx+dy*dy;if(d<d1){d2=d1;d1=d;ns=s;}else if(d<d2)d2=d;}
         const edgeRatio=isFinite(d2)?Math.sqrt(d1)/(Math.sqrt(d2)-Math.sqrt(d1)+0.1):1e9;
         let hv=ns.hv;if(edgeRatio<contrastF)hv=Math.floor(hv*(edgeRatio/contrastF));hv=Math.max(0,Math.min(255,hv));
-        for(let dy2=0;dy2<block&&by+dy2<size;dy2++)for(let dx2=0;dx2<block&&bx+dx2<size;dx2++){const idx=((by+dy2)*size+(bx+dx2))*4;p[idx]=p[idx+1]=p[idx+2]=hv;p[idx+3]=255;}}
+        for(let dy2=0;dy2<block&&by+dy2<S;dy2++)for(let dx2=0;dx2<block&&bx+dx2<S;dx2++){const idx=((by+dy2)*S+(bx+dx2))*4;p[idx]=p[idx+1]=p[idx+2]=hv;p[idx+3]=255;}}
     hCtx.putImageData(id,0,0);
     eCtx.fillStyle=activeGlowColor;
     seeds.forEach(s=>{if(s.glow)offsetsFor({x0:s.x-5,y0:s.y-5,x1:s.x+5,y1:s.y+5},size).forEach(([ox,oy])=>{eCtx.beginPath();eCtx.arc(s.x+ox,s.y+oy,5,0,Math.PI*2);eCtx.fill();});});
@@ -182,15 +182,15 @@ function renderSilicon(hCtx,eCtx,size,data,r){
 // ============================================================
 function renderWeave(hCtx,eCtx,size,data,r){
     let freq=Math.max(2,Math.round(data.freq));if(isSeamless&&freq%2)freq++;   // the checker needs an even count to wrap
-    const amp=data.amp/100,prof=data.profile,cellSize=size/freq,id=hCtx.createImageData(size,size),p=id.data;
-    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const amp=data.amp/100,prof=data.profile,S=hCtx.canvas.width,cellSize=S/freq,id=hCtx.createImageData(S,S),p=id.data;
+    for(let y=0;y<S;y++)for(let x=0;x<S;x++){
         const col=Math.floor(x/cellSize),row=Math.floor(y/cellSize),fx=(x%cellSize)/cellSize,fy=(y%cellSize)/cellSize,even=(col+row)%2===0;let hv;
         if(prof==='3d'){if(even){hv=Math.floor(128+Math.sin(fy*Math.PI)*127*amp);if(fx<0.12||fx>0.88)hv=Math.floor(hv*0.45);}else{hv=Math.floor(128+Math.sin(fx*Math.PI)*127*amp);if(fy<0.12||fy>0.88)hv=Math.floor(hv*0.45);}}
         else{const pos=even?fy:fx;hv=Math.floor((even?175:65)*amp*(0.65+0.35*Math.sin(pos*Math.PI)));}
-        hv=Math.max(0,Math.min(255,hv));const idx=(y*size+x)*4;p[idx]=p[idx+1]=p[idx+2]=hv;p[idx+3]=255;}
+        hv=Math.max(0,Math.min(255,hv));const idx=(y*S+x)*4;p[idx]=p[idx+1]=p[idx+2]=hv;p[idx+3]=255;}
     hCtx.putImageData(id,0,0);
     eCtx.fillStyle=activeGlowColor;
-    for(let i=0;i<freq;i++)if(r()>0.7)eCtx.fillRect(Math.floor(i*cellSize),0,1,size);
+    for(let i=0;i<freq;i++)if(r()>0.7)eCtx.fillRect(Math.floor(i*size/freq),0,1,size);
 }
 
 // ============================================================
@@ -250,7 +250,9 @@ function drawNestedFractalShape(hCtx,eCtx,cx,cy,size,depth,maxD,warp,lac,rotDeg,
 function renderLayer(data,seedVal,canHeight,canEmissive,opt){
     isSeamless=!!(opt&&opt.seamless);
     customSVGImage=(opt&&opt.decal)||null;
-    const size=canHeight.width,hCtx=canHeight.getContext('2d'),eCtx=canEmissive.getContext('2d');
+    // every pattern is laid out on a 1024 x 1024 plan and drawn at the size asked for, so it is the same picture at any size
+    const size=1024,k=canHeight.width/size,hCtx=canHeight.getContext('2d'),eCtx=canEmissive.getContext('2d');
+    hCtx.setTransform(k,0,0,k,0,0);eCtx.setTransform(k,0,0,k,0,0);
     hCtx.fillStyle='#000000';hCtx.fillRect(0,0,size,size);
     eCtx.fillStyle='#000000';eCtx.fillRect(0,0,size,size);
     const r=getSeededRandom(seedVal),E=data.engine;
@@ -338,6 +340,7 @@ function renderLayer(data,seedVal,canHeight,canEmissive,opt){
     else if(E==='silicon')renderSilicon(hCtx,eCtx,size,data.silicon,r);
     else if(E==='weave')renderWeave(hCtx,eCtx,size,data.weave,r);
     else if(E==='branches')renderBranches(hCtx,eCtx,size,data.branches,r);
+    hCtx.setTransform(1,0,0,1,0,0);eCtx.setTransform(1,0,0,1,0,0);
 }
 
 window.GreebEngines={renderLayer,getSeededRandom};
